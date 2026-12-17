@@ -97,6 +97,16 @@ let
     // {
       path = drv.outPath;
       patches = lib.flatten (drv.patches or [ ]);
+      # Where the patches that were fetched (e.g. with `fetchpatch`) come from, by store path.
+      patchUrls = lib.listToAttrs (
+        lib.concatMap (
+          patch:
+          lib.optional (lib.isDerivation patch && (patch.urls or [ ]) != [ ]) {
+            name = builtins.unsafeDiscardStringContext patch.outPath;
+            value = resolveUrl (lib.head patch.urls);
+          }
+        ) (lib.flatten (drv.patches or [ ]))
+      );
       # The store paths of this derivation's direct build-time dependencies, so the transformer can emit build-time `dependsOn` edges.
       buildReferences = lib.unique (map (o: o.outPath) (lib.concatLists (drvDeps drv)));
     }

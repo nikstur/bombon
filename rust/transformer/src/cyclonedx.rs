@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::convert::Into;
 use std::fs;
 use std::path::Path;
@@ -367,7 +367,7 @@ impl CycloneDXComponent {
                 descendants: None,
                 variants: None,
                 commits: None,
-                patches: Some(convert_patches(&derivation.patches)),
+                patches: Some(convert_patches(&derivation.patches, &derivation.patch_urls)),
                 notes: None,
             });
         }
@@ -536,11 +536,15 @@ fn metadata_tools() -> Tools {
     }
 }
 
-fn convert_patches(patches: &[String]) -> Patches {
+fn convert_patches(patches: &[String], urls: &HashMap<String, String>) -> Patches {
     let cyclonedx_patches = patches
         .iter()
-        .filter_map(|patch| fs::read_to_string(patch).ok())
-        .map(|diff| Patch {
+        .filter_map(|patch| {
+            fs::read_to_string(patch)
+                .ok()
+                .map(|diff| (diff, urls.get(patch)))
+        })
+        .map(|(diff, url)| Patch {
             // As we know nothing about the patch at this level, the safest is to assume that it's
             // unofficial
             patch_type: PatchClassification::Unofficial,
@@ -550,7 +554,7 @@ fn convert_patches(patches: &[String]) -> Patches {
                     encoding: None,
                     content: diff,
                 }),
-                url: None,
+                url: url.map(|u| Uri::new(u)),
             }),
             resolves: None,
         })
@@ -601,5 +605,32 @@ mod tests {
             derive_serial_number(a.as_bytes()),
             derive_serial_number(b.as_bytes())
         );
+    }
+
+    #[test]
+    fn patch_url() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("bombon-patch-url-{}", std::process::id()));
+        fs::create_dir_all(&dir)?;
+        let fetched = dir.join("fetched.patch");
+        let local = dir.join("local.patch");
+        fs::write(&fetched, "--- a\n+++ b\n")?;
+        fs::write(&local, "--- c\n+++ d\n")?;
+        let fetched = fetched.to_string_lossy().to_string();
+        let local = local.to_string_lossy().to_string();
+
+        let urls = HashMap::from([(fetched.clone(), "https://example.org/fetched.patch".into())]);
+        let patches = convert_patches(&[fetched, local], &urls).0;
+        fs::remove_dir_all(&dir)?;
+
+        let urls = patches
+            .iter()
+            .map(|p| p.diff.as_ref().and_then(|d| d.url.as_ref()))
+            .map(|u| u.map(std::string::ToString::to_string))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            urls,
+            vec![Some("https://example.org/fetched.patch".to_string()), None]
+        );
+        Ok(())
     }
 }

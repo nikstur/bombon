@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde::Deserialize;
 
 #[derive(Deserialize, Clone, Debug, Default)]
@@ -13,6 +15,8 @@ pub struct Derivation {
     pub src: Option<Src>,
     pub vendored_sbom: Option<String>,
     pub patches: Vec<String>,
+    #[serde(default)]
+    pub patch_urls: HashMap<String, String>,
     #[serde(default)]
     pub build_references: Vec<String>,
 }

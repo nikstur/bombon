@@ -25,6 +25,19 @@ let
     includeBuildtimeDependencies = true;
   };
 
+  fetchedPatch = pkgs.runCommand "fetched.patch" {
+    urls = [ "https://example.org/fetched.patch" ];
+  } "printf -- '--- a\\n+++ b\\n' > $out";
+
+  localPatch = pkgs.writeText "local.patch" "--- c\n+++ d\n";
+
+  patched = pkgs.runCommand "patched-1.0" {
+    patches = [
+      fetchedPatch
+      localPatch
+    ];
+  } "touch $out";
+
   # This list cannot grow indefinitely because building a Bom requires all
   # builtime dependencies to be downloaded or built. A lot of time is spent
   # evaluating, downloading, and building.
@@ -227,6 +240,14 @@ genAttrsFromDrvs testDerivations buildBomAndValidate
   srcs-urls = pkgs.runCommand "srcs-urls" { nativeBuildInputs = [ pkgs.jq ]; } ''
     sbom="${buildBom pkgs.tzdata { }}"
     jq -e '[.metadata.component.externalReferences[] | select(.type == "vcs") | .url] | length == ${toString (builtins.length pkgs.tzdata.srcs)} and all(startswith("https://"))' "$sbom"
+    touch $out
+  '';
+
+  # A fetched patch names where it came from, a local one does not.
+  patch-url = pkgs.runCommand "patch-url" { nativeBuildInputs = [ pkgs.jq ]; } ''
+    sbom="${buildBom patched { }}"
+    jq -e '[.metadata.component.pedigree.patches[].diff | .url]
+      == ["https://example.org/fetched.patch", null]' "$sbom"
     touch $out
   '';
 
