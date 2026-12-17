@@ -237,4 +237,12 @@ genAttrsFromDrvs testDerivations buildBomAndValidate
         jq -e '[.metadata.component.licenses[].expression] | unique == ["LicenseRef-acme-proprietary"]' "$sbom"
         touch $out
       '';
+
+  # The component records where Nixpkgs defines the package.
+  meta-position = pkgs.runCommand "meta-position" { nativeBuildInputs = [ pkgs.jq ]; } ''
+    sbom="${buildBom pkgs.hello { }}"
+    jq -e '[.metadata.component.properties[] | select(.name == "nix:meta:position") | .value]
+      | length == 1 and (.[0] | test("/hello/package[.]nix:[0-9]+$"))' "$sbom"
+    touch $out
+  '';
 }

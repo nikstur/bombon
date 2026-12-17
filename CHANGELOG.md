@@ -25,6 +25,9 @@
 - Added support for the purl from `meta.identifiers.purl`, e.g.
   `pkg:github/jqlang/jq@jq-1.8.1`. It is used instead of the `pkg:nix` purl
   derived from the name and version.
+- Added `meta.position` as the property `nix:meta:position` of a component. It
+  names the file and line that define the package, which tells a reader which
+  Nixpkgs, overlay or flake input the package came from.
 
 ### Fixed
 
