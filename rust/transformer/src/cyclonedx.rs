@@ -22,6 +22,7 @@ use cyclonedx_bom::models::external_reference::{
 use cyclonedx_bom::models::hash::{Hash, HashAlgorithm, HashValue, Hashes};
 use cyclonedx_bom::models::license::{License, LicenseChoice, Licenses};
 use cyclonedx_bom::models::metadata::Metadata;
+use cyclonedx_bom::models::property::{Properties, Property};
 use cyclonedx_bom::models::tool::Tools;
 use itertools::Itertools;
 use sha2::{Digest, Sha256};
@@ -38,6 +39,10 @@ fn bom_ref(store_path: &str) -> String {
         .unwrap_or(store_path)
         .to_string()
 }
+
+/// The name of the property that holds `meta.position`: the file and line in Nixpkgs (or
+/// wherever else) that define the package.
+const POSITION_PROPERTY: &str = "nix:meta:position";
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -355,6 +360,12 @@ impl CycloneDXComponent {
             if let Some(homepage) = meta.homepage {
                 external_references.push(convert_homepage(&homepage));
             }
+            if let Some(position) = meta.position {
+                component.properties = Some(Properties(vec![Property::new(
+                    POSITION_PROPERTY,
+                    &position,
+                )]));
+            }
         }
 
         if !external_references.is_empty() {
@@ -585,6 +596,32 @@ mod tests {
             component.purl.map(|purl| purl.to_string()).as_deref(),
             Some("pkg:nix/hello@2.12")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn position_as_property() -> Result<()> {
+        let derivation: Derivation = serde_json::from_value(serde_json::json!({
+            "path": "/nix/store/a-hello-2.12",
+            "pname": "hello",
+            "version": "2.12",
+            "patches": [],
+            "meta": {"position": "/nix/store/b-source/pkgs/by-name/he/hello/package.nix:58"},
+        }))?;
+        let component: Component = CycloneDXComponent::from_derivation(derivation).into();
+        let properties = component.properties.map(|p| p.0).unwrap_or_default();
+        assert_eq!(properties.len(), 1);
+        assert_eq!(properties[0].name, POSITION_PROPERTY);
+        assert_eq!(
+            properties[0].value.to_string(),
+            "/nix/store/b-source/pkgs/by-name/he/hello/package.nix:58"
+        );
+
+        let component: Component = CycloneDXComponent::from_derivation(
+            Derivation::from_store_path("/nix/store/b-hello-2.12"),
+        )
+        .into();
+        assert!(component.properties.is_none());
         Ok(())
     }
 

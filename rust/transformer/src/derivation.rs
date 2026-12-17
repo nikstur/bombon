@@ -54,6 +54,7 @@ pub struct Meta {
     pub homepage: Option<String>,
     pub description: Option<String>,
     pub identifiers: Option<Identifiers>,
+    pub position: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug, Default)]
