@@ -12,6 +12,23 @@ let
   # first mirror instead.
   resolveUrl = url: lib.head ((fetchurl.resolveUrl or lib.singleton) url);
 
+  # The VCS references of a source: its `urls` for a `fetchurl`-style source,
+  # or the repository and revision for one fetched from git, which has no
+  # `urls`. `fetchgit` and the archives `fetchFromGitHub` and its siblings
+  # download name their repository in `gitRepoUrl`. Other fetchers that have a
+  # `rev`, like `fetchhg`, are no git repository.
+  #
+  # The latter is written `git+<repository>@<rev>` so that the revision is part
+  # of the reference.
+  srcUrls =
+    src:
+    if src ? urls then
+      map resolveUrl src.urls
+    else if src ? gitRepoUrl && src ? rev && src.gitRepoUrl != null && src.rev != null then
+      [ "git+${lib.removePrefix "git+" src.gitRepoUrl}@${src.rev}" ]
+    else
+      [ ];
+
   # Find the outputs of a derivation.
   #
   # Returns a list of all derivations that correspond to an output of the input
@@ -100,9 +117,9 @@ let
       # The store paths of this derivation's direct build-time dependencies, so the transformer can emit build-time `dependsOn` edges.
       buildReferences = lib.unique (map (o: o.outPath) (lib.concatLists (drvDeps drv)));
     }
-    // lib.optionalAttrs (drv ? src && drv.src ? urls) {
+    // lib.optionalAttrs (drv ? src && srcUrls drv.src != [ ]) {
       src = {
-        urls = map resolveUrl drv.src.urls;
+        urls = srcUrls drv.src;
       }
       // lib.optionalAttrs (drv.src ? outputHash) {
         hash = drv.src.outputHash;
@@ -110,7 +127,7 @@ let
     }
     # Several sources share no hash.
     // lib.optionalAttrs (!(drv ? src) && lib.isList (drv.srcs or null)) {
-      src.urls = map resolveUrl (lib.concatMap (src: src.urls or [ ]) drv.srcs);
+      src.urls = lib.concatMap srcUrls drv.srcs;
     }
     // lib.optionalAttrs (drv ? bombonVendoredSbom) {
       vendoredSbom = drv.bombonVendoredSbom.outPath;

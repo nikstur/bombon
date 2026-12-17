@@ -7,6 +7,10 @@
 - Added `passthruVendoredSbom.npm` to generate SBOMs for vendored npm
   dependencies of packages that use `npmConfigHook` (e.g. anything built with
   `buildNpmPackage`). The SBOM is generated with `npm sbom`.
+- Added the revision of sources fetched from git. `fetchgit` and the archives
+  that `fetchFromGitHub` and its siblings download have a `gitRepoUrl` and a
+  `rev` instead of `urls`, so they were missing from the SBOM. They are now
+  emitted as a VCS external reference of the form `git+<repository>@<rev>`.
 - Added `passthruVendoredSbom.pnpm` to generate SBOMs for vendored pnpm
   dependencies of packages that use `pnpmConfigHook`. The SBOM is generated
   with `pnpm sbom`, which requires pnpm 11 or newer.
