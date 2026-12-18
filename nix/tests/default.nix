@@ -21,6 +21,58 @@ let
     };
   } "touch $out";
 
+  fetchgitSource = pkgs.fetchgit {
+    url = "https://example.org/hello.git";
+    rev = "0123456789abcdef0123456789abcdef01234567";
+    hash = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+  };
+
+  # fetchFromGitHub downloads an archive, but still names its repository and rev.
+  githubArchiveSource = pkgs.fetchFromGitHub {
+    owner = "example";
+    repo = "hello";
+    tag = "v1.0";
+    hash = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+  };
+
+  # The attributes of the fetchers' derivations that bombon reads, without
+  # making them inputs: building the Bom must neither fetch the source nor need
+  # network access.
+  gitSrc = {
+    inherit (fetchgitSource)
+      url
+      gitRepoUrl
+      rev
+      outputHash
+      ;
+  };
+  githubSrc = { inherit (githubArchiveSource) url gitRepoUrl rev; };
+
+  # A fetcher with a rev that is not git, like fetchhg.
+  hgSrc = {
+    url = "https://example.org/hello";
+    rev = "42";
+  };
+
+  sourceOf =
+    name: src:
+    pkgs.runCommand name {
+      __structuredAttrs = true;
+      inherit src;
+    } "touch $out";
+
+  fromGit = sourceOf "from-git-1.0" gitSrc;
+  fromGithub = sourceOf "from-github-1.0" githubSrc;
+  fromHg = sourceOf "from-hg-1.0" hgSrc;
+
+  fromGitAndTarball = pkgs.runCommand "from-git-and-tarball-1.0" {
+    __structuredAttrs = true;
+    srcs = [
+      gitSrc
+      { urls = [ "https://example.org/hello.tar.gz" ]; }
+    ];
+  } "touch $out";
+
   buildtimeOptions = {
     includeBuildtimeDependencies = true;
   };
@@ -173,6 +225,13 @@ let
       options = { };
     }
 
+    # A fetchgit source with a url and a rev
+    {
+      name = "from-git";
+      drv = fromGit;
+      options = { };
+    }
+
     # Multiple src urls
     {
       name = "kexec-tools";
@@ -216,6 +275,42 @@ let
 in
 genAttrsFromDrvs testDerivations buildBomAndValidate
 // {
+  # The src of a fetchgit source has a url and a rev instead of urls.
+  fetchgit-revision = pkgs.runCommand "fetchgit-revision" { nativeBuildInputs = [ pkgs.jq ]; } ''
+    sbom="${buildBom fromGit { }}"
+    jq -e '[.metadata.component.externalReferences[] | select(.type == "vcs")]
+      | map(.url) == ["git+https://example.org/hello.git@0123456789abcdef0123456789abcdef01234567"]' "$sbom"
+    jq -e '[.metadata.component.externalReferences[] | select(.type == "vcs") | .hashes | length > 0] | all' "$sbom"
+    touch $out
+  '';
+
+  # A GitHub archive names its repository and the tag it was fetched at.
+  github-archive-revision =
+    pkgs.runCommand "github-archive-revision" { nativeBuildInputs = [ pkgs.jq ]; }
+      ''
+        sbom="${buildBom fromGithub { }}"
+        jq -e '[.metadata.component.externalReferences[] | select(.type == "vcs") | .url]
+          == ["git+https://github.com/example/hello.git@refs/tags/v1.0"]' "$sbom"
+        touch $out
+      '';
+
+  # A rev alone does not make a source a git repository.
+  non-git-revision = pkgs.runCommand "non-git-revision" { nativeBuildInputs = [ pkgs.jq ]; } ''
+    sbom="${buildBom fromHg { }}"
+    jq -e '.metadata.component | has("externalReferences") | not' "$sbom"
+    touch $out
+  '';
+
+  # A fetchgit source next to a fetchurl source in srcs.
+  srcs-fetchgit-revision =
+    pkgs.runCommand "srcs-fetchgit-revision" { nativeBuildInputs = [ pkgs.jq ]; }
+      ''
+        sbom="${buildBom fromGitAndTarball { }}"
+        jq -e '[.metadata.component.externalReferences[] | select(.type == "vcs") | .url]
+          | length == 2 and (map(startswith("git+https://example.org/hello.git@0123456789abcdef0123456789abcdef01234567")) | any) and (map(startswith("https://")) | any)' "$sbom"
+        touch $out
+      '';
+
   # The src of hello is fetched from a mirror:// URL.
   mirror-url = pkgs.runCommand "mirror-url" { nativeBuildInputs = [ pkgs.jq ]; } ''
     sbom="${buildBom pkgs.hello { }}"
